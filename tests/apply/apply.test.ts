@@ -69,6 +69,14 @@ test("dry runs record only the account they used", async (t) => {
   assert.deepEqual(recorded, [["acme.wd5.myworkdayjobs.com", "adam@example.com"]]);
 });
 
+test("a dry run that submitted anyway is recorded, so the job is not applied to twice", async (t) => {
+  const recorded = fakeRun(t, { status: "applied", reason: null, explanation: "Submitted." });
+
+  const outcome = await apply("https://example.com/job", { ...OPTIONS, dryRun: true });
+
+  assert.deepEqual(recorded, [outcome]);
+});
+
 test("records an account under the employer's own email", async (t) => {
   const recorded = fakeRun(t, {
     status: "dry_run", reason: null, explanation: "Filled.", company: "NVIDIA", account: "nvidia.wd5.myworkdayjobs.com",

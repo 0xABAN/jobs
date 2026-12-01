@@ -107,7 +107,9 @@ async function runAgentInChrome(run: Run, directory: string, runDir: string, chr
 }
 
 async function record(run: Run, outcome: Result, runId: string): Promise<void> {
-  if (!run.options.dryRun) {
+  const submitted = outcome.status === "applied";
+
+  if (!run.options.dryRun || submitted) {
     await run.tracker.record(run.url, outcome, runId);
   }
   if (outcome.account) {

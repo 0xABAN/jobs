@@ -43,7 +43,7 @@ test("without a key, agents solve CAPTCHAs by hand", () => {
 
 test("the run mode switches with dry runs", () => {
   assert.ok(render().includes("**Live run:**"));
-  assert.ok(render({ dryRun: true }).includes("**Dry run:**"));
+  assert.ok(render({ dryRun: true }).includes("**Dry run: never click the final Submit button.**"));
 });
 
 test("a dry run never enters a security code", () => {

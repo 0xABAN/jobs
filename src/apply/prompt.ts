@@ -10,7 +10,9 @@ import type { Application } from "../tracker/tracker.ts";
 const TEMPLATE_PATH = join(dirname(fileURLToPath(import.meta.url)), "prompt.md");
 const PLACEHOLDER = /\$(?:(\$)|([_a-z][_a-z0-9]*)|\{([_a-z][_a-z0-9]*)\}|)/gi;
 
-const DRY_RUN = "**Dry run:** do everything except the final submit click, and finish with status `dry_run`. "
+const DRY_RUN = "**Dry run: never click the final Submit button.** Adam started this run only to test the form, so this order "
+  + "overrides every instruction below to submit. Fill and verify every field as in step 7, then stop and finish with "
+  + "status `dry_run`. "
   + "If the site asks for a security or verification code, the form was submitted by accident: "
   + "never enter the code; finish with status `dry_run` and say so in the explanation.";
 const LIVE_RUN = "**Live run:** submit the application once every check in step 7 passes.";
