@@ -10,31 +10,34 @@ function event(t: number, type: string, fields: object = {}): string {
   return JSON.stringify({ t, type, ...fields });
 }
 
-function update(t: number, step: string): string {
-  return event(t, "message_update", { assistantMessageEvent: { type: step } });
+function stream(t: number, inner: object): string {
+  return event(t, "stream_event", { event: inner });
 }
 
-function assistant(t: number, callIds: string[], output = 100): string {
-  const content = callIds.map((id) => ({ type: "toolCall", id, name: "codemode" }));
-  return event(t, "message_end", { message: { role: "assistant", content, usage: { output } } });
+function toolUse(id: string, name: string): object {
+  return { type: "tool_use", id, name };
 }
 
-function tool(t: number, kind: string, callId: string, name: string): string {
-  return event(t, `tool_execution_${kind}`, { toolCallId: callId, toolName: name });
+function toolResult(id: string): object {
+  return { type: "tool_result", tool_use_id: id };
 }
 
 const TRANSCRIPT = [
-  event(0.5, "session"),
-  event(2.0, "turn_start"),
-  update(3.0, "thinking_start"), update(5.0, "thinking_end"), update(5.5, "toolcall_start"),
-  assistant(6.0, ["model-call"]),
-  tool(6.0, "start", "model-call", "codemode"),
-  tool(6.5, "start", "browser-1", "mcp__playwright__browser_snapshot"), tool(8.5, "end", "browser-1", "mcp__playwright__browser_snapshot"),
-  tool(9.0, "start", "browser-2", "mcp__playwright__browser_click"), tool(10.0, "end", "browser-2", "mcp__playwright__browser_click"),
-  tool(11.0, "end", "model-call", "codemode"),
-  event(11.0, "turn_end"),
-  event(11.0, "turn_start"),
-  update(14.0, "text_start"),
+  event(0.5, "system", { subtype: "init" }),
+  stream(2.0, { type: "message_start" }),
+  stream(3.0, { type: "content_block_start", content_block: { type: "thinking" } }),
+  stream(5.0, { type: "content_block_stop" }),
+  stream(5.5, { type: "content_block_start", content_block: { type: "tool_use" } }),
+  event(5.8, "assistant", {
+    message: { content: [toolUse("a", "mcp__playwright__browser_snapshot"), toolUse("b", "mcp__playwright__browser_click")] },
+  }),
+  stream(5.9, { type: "content_block_stop" }),
+  stream(6.0, { type: "message_delta", usage: { output_tokens: 100 } }),
+  stream(6.0, { type: "message_stop" }),
+  event(8.0, "user", { message: { content: [toolResult("a")] } }),
+  event(9.0, "user", { message: { content: [toolResult("b")] } }),
+  stream(10.0, { type: "message_start" }),
+  stream(12.0, { type: "content_block_start", content_block: { type: "text" } }),
 ].join("\n") + "\n";
 
 test("splits each turn into model and tool time", async (t) => {
@@ -43,12 +46,10 @@ test("splits each turn into model and tool time", async (t) => {
 
   const [[first, second], elapsed] = await readTurns(transcript);
 
-  assert.deepEqual([first.start, first.firstToken, first.thinking, first.modelEnd, first.end], [2.0, 3.0, 2.0, 6.0, 11.0]);
-  assert.deepEqual(first.calls.map((call) => [call.name, call.seconds, call.nested]), [
-    ["browser_snapshot", 2.0, true], ["browser_click", 1.0, true], ["codemode", 5.0, false],
-  ]);
-  assert.deepEqual([second.firstToken, second.modelEnd], [14.0, null]);
-  assert.equal(elapsed, 14.0);
+  assert.deepEqual([first.start, first.firstToken, first.thinking, first.modelEnd, first.end], [0.5, 3.0, 2.0, 6.0, 9.0]);
+  assert.deepEqual(first.calls.map((call) => [call.name, call.seconds]), [["browser_snapshot", 2.0], ["browser_click", 3.0]]);
+  assert.deepEqual([second.start, second.firstToken, second.modelEnd], [9.0, 12.0, null]);
+  assert.equal(elapsed, 12.0);
 });
 
 test("the timeline of a running run", async (t) => {
@@ -58,7 +59,7 @@ test("the timeline of a running run", async (t) => {
   const report = await timeline(runDir);
 
   assert.ok(report.includes("Result: still running"));
-  assert.ok(report.includes("   1    2.0     4.0 (   1.0    2.0    1.0)    100     5.0  codemode 5.0: browser_snapshot 2.0, browser_click 1.0"));
-  assert.ok(report.includes("  model   4.0s (29%): waiting 1.0s, thinking 2.0s, writing 1.0s"));
-  assert.ok(report.includes("codemode                        1     5.0     5.0     5.0"));
+  assert.ok(report.includes("   1    0.5     5.5 (   2.5    2.0    1.0)    100     3.0  browser_snapshot 2.0 · browser_click 3.0"));
+  assert.ok(report.includes("  model   5.5s (46%): waiting 2.5s, thinking 2.0s, writing 1.0s"));
+  assert.ok(report.includes("browser_click".padEnd(26) + "      1     3.0     3.0     3.0"));
 });

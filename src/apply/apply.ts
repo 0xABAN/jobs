@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { MODEL } from "../agent/settings.ts";
-import { AgentTimeout, run as runAgent } from "../agent/pi.ts";
+import { AgentTimeout, run as runAgent } from "../agent/claude.ts";
 import { devtoolsPort, withChrome } from "../browser/chrome.ts";
 import { pruneLogs, runsDir } from "../runs/directory.ts";
 import { Stopwatch } from "../runs/stopwatch.ts";
@@ -13,12 +13,12 @@ import { banned } from "../shared/sites.ts";
 import { Tracker } from "../tracker/tracker.ts";
 import type { Application } from "../tracker/tracker.ts";
 import { withWorker } from "../workers/pool.ts";
-import { connectPlaywright } from "./playwright.ts";
 import { renderPrompt } from "./prompt.ts";
 import { parseResult, result } from "./result.ts";
 import type { Result } from "./result.ts";
+import { setUpAgent } from "./setup.ts";
 
-export const io = { loadProfile, Tracker, withWorker, withChrome, devtoolsPort, connectPlaywright, env, runAgent };
+export const io = { loadProfile, Tracker, withWorker, withChrome, devtoolsPort, setUpAgent, env, runAgent };
 
 export type ApplyOptions = {
   dryRun: boolean;
@@ -87,7 +87,7 @@ async function runAgentInChrome(run: Run, directory: string, runDir: string, chr
   const { url, profile, stopwatch, options: { dryRun, timeoutMinutes, model, note } } = run;
   stopwatch.lap("chrome");
 
-  io.connectPlaywright(directory, io.devtoolsPort(join(directory, "chrome")));
+  const mcpConfig = io.setUpAgent(directory, io.devtoolsPort(join(directory, "chrome")));
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
   const prompt = join(runDir, "prompt.md");
   const capsolverKey = io.env("CAPSOLVER_API_KEY");
@@ -95,7 +95,7 @@ async function runAgentInChrome(run: Run, directory: string, runDir: string, chr
 
   let outcome: Result;
   try {
-    outcome = parseResult(await io.runAgent(prompt, { cwd: directory, logDir: runDir, timeoutMinutes, model }));
+    outcome = parseResult(await io.runAgent(prompt, { cwd: directory, logDir: runDir, mcpConfig, timeoutMinutes, model }));
   } catch (error) {
     if (!(error instanceof AgentTimeout)) {
       throw error;

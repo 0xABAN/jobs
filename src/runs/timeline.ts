@@ -4,16 +4,19 @@ import { basename, join } from "node:path";
 import { events } from "../agent/transcript.ts";
 
 const SLOWEST_SHOWN = 10;
+const THINKING_BLOCKS = ["thinking", "redacted_thinking"];
 
-type Call = { name: string; seconds: number; nested: boolean };
+type Call = { name: string; seconds: number };
 
 export class Turn {
   start: number;
   firstToken: number | null = null;
   thinking = 0;
+  thinkingSince: number | null = null;
   modelEnd: number | null = null;
   outputTokens = 0;
   end: number | null = null;
+  toolUses = 0;
   calls: Call[] = [];
 
   constructor(start: number) {
@@ -39,9 +42,8 @@ export class Turn {
 
 export async function readTurns(transcript: string): Promise<[Turn[], number]> {
   const turns: Turn[] = [];
-  const started = new Map<string, number>();
-  const modelCalls = new Set<string>();
-  let thinkingSince = 0;
+  const pending = new Map<string, { turn: Turn; name: string }>();
+  let requested = 0;
   let last = 0;
 
   for await (const event of events(transcript)) {
@@ -49,45 +51,79 @@ export async function readTurns(transcript: string): Promise<[Turn[], number]> {
       throw new Error(`${transcript} has no timestamps: it predates timestamped transcripts`);
     }
     last = event.t;
-    const turn = turns.at(-1)!;
 
     switch (event.type) {
-      case "turn_start":
-        turns.push(new Turn(last));
-        break;
-      case "message_update":
-        turn.firstToken ??= last;
-        if (event.assistantMessageEvent.type === "thinking_start") {
-          thinkingSince = last;
-        } else if (event.assistantMessageEvent.type === "thinking_end") {
-          turn.thinking += last - thinkingSince;
+      case "system":
+        if (event.subtype === "init") {
+          requested = last;
         }
         break;
-      case "message_end":
-        if (event.message.role === "assistant") {
-          turn.modelEnd = last;
-          turn.outputTokens = event.message.usage.output;
-          event.message.content.filter((block: any) => block.type === "toolCall").forEach((block: any) => modelCalls.add(block.id));
+      case "stream_event":
+        readStreamEvent(event.event, turns, requested, last);
+        break;
+      case "assistant":
+        for (const block of event.message.content.filter((block: any) => block.type === "tool_use")) {
+          const turn = turns.at(-1)!;
+          turn.toolUses += 1;
+          pending.set(block.id, { turn, name: toolName(block.name) });
         }
         break;
-      case "tool_execution_start":
-        started.set(event.toolCallId, last);
-        break;
-      case "tool_execution_end":
-        turn.calls.push({
-          name: toolName(event.toolName),
-          seconds: last - started.get(event.toolCallId)!,
-          nested: !modelCalls.has(event.toolCallId),
-        });
-        started.delete(event.toolCallId);
-        break;
-      case "turn_end":
-        turn.end = last;
+      case "user":
+        requested = last;
+        for (const block of toolResults(event.message)) {
+          const { turn, name } = pending.get(block.tool_use_id)!;
+          turn.calls.push({ name, seconds: last - turn.modelEnd! });
+          turn.end = last;
+          pending.delete(block.tool_use_id);
+        }
         break;
     }
   }
 
   return [turns, last];
+}
+
+function readStreamEvent(event: any, turns: Turn[], requested: number, time: number): void {
+  if (event.type === "message_start") {
+    turns.push(new Turn(requested));
+    return;
+  }
+
+  const turn = turns.at(-1)!;
+
+  switch (event.type) {
+    case "content_block_start":
+      turn.firstToken ??= time;
+      if (THINKING_BLOCKS.includes(event.content_block.type)) {
+        turn.thinkingSince = time;
+      }
+      break;
+    case "content_block_delta":
+      turn.firstToken ??= time;
+      break;
+    case "content_block_stop":
+      if (turn.thinkingSince !== null) {
+        turn.thinking += time - turn.thinkingSince;
+        turn.thinkingSince = null;
+      }
+      break;
+    case "message_delta":
+      turn.outputTokens = event.usage.output_tokens;
+      break;
+    case "message_stop":
+      turn.modelEnd = time;
+      if (turn.toolUses === 0) {
+        turn.end = time;
+      }
+      break;
+  }
+}
+
+function toolResults(message: { content: string | { type: string; tool_use_id?: string }[] }): { tool_use_id: string }[] {
+  if (!Array.isArray(message.content)) {
+    return [];
+  }
+  return message.content.filter((block) => block.type === "tool_result") as { tool_use_id: string }[];
 }
 
 export async function timeline(runDir: string): Promise<string> {
@@ -136,12 +172,7 @@ function toolColumns(turn: Turn): string {
   }
 
   const tools = turn.tools === null ? "running".padStart(6) : seconds(turn.tools, 6);
-  const nested = [...byName(turn.calls.filter((call) => call.nested))]
-    .map(([name, times]) => `${name}${times.length > 1 ? "×" + times.length : ""} ${sum(times).toFixed(1)}`)
-    .join(", ");
-  const calls = turn.calls
-    .filter((call) => !call.nested)
-    .map((call) => `${call.name} ${call.seconds.toFixed(1)}` + (call.name === "codemode" && nested ? `: ${nested}` : ""));
+  const calls = turn.calls.map((call) => `${call.name} ${call.seconds.toFixed(1)}`);
   return `${tools}  ${calls.join(" · ")}`;
 }
 

@@ -36,8 +36,8 @@ export async function finalMessage(transcript: string): Promise<string> {
   let final = "";
 
   for await (const event of events(transcript)) {
-    if (event.type === "message_end" && event.message.role === "assistant") {
-      final = messageText(event.message) || (event.message.errorMessage ?? "");
+    if (event.type === "result") {
+      final = event.result ?? "";
     }
   }
 
@@ -47,8 +47,4 @@ export async function finalMessage(transcript: string): Promise<string> {
 function stamp(line: Buffer, seconds: number): Buffer {
   const fields = line[0] === OPENING_BRACE ? line.subarray(1) : line;
   return Buffer.concat([Buffer.from(`{"t":${seconds.toFixed(3)},`), fields]);
-}
-
-function messageText(message: { content: { type: string; text?: string }[] }): string {
-  return message.content.filter((block) => block.type === "text").map((block) => block.text).join("");
 }

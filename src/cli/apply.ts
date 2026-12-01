@@ -1,4 +1,4 @@
-import { stopAgents } from "../agent/pi.ts";
+import { stopAgents } from "../agent/claude.ts";
 import { MODEL } from "../agent/settings.ts";
 import { apply } from "../apply/apply.ts";
 import type { ApplyOptions } from "../apply/apply.ts";

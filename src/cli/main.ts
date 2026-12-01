@@ -17,7 +17,7 @@ const USAGE = `usage: ./jobs <command> [options]
     --workers <n>         parallel workers, shared by every run (default 6)
     --first-worker <n>    number of the first worker to use, so parallel experiments keep separate workers (default 0)
     --timeout <minutes>   minutes before an agent is stopped (default 60)
-    --model <model>       Pi model pattern and thinking level (default ${MODEL})
+    --model <model>       Claude model and effort level, as model:effort (default ${MODEL})
   status                list the jobs workers are applying to now
   browse [url]          open the jobs Chrome profile in the background and print its pid
   timeline [run id]     show where an apply run spent its time, step by step (default: the latest run)

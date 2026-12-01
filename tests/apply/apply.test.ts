@@ -43,7 +43,7 @@ function fakeRun(t: TestContext, agentResult: object): unknown[] {
   replace(t, io, "withWorker", ((_url, _count, _options, body) => body(join(state, "workers/0"))) as typeof io.withWorker);
   replace(t, io, "withChrome", ((_profile, _url, body) => body(4242)) as typeof io.withChrome);
   replace(t, io, "devtoolsPort", () => 9333);
-  replace(t, io, "connectPlaywright", () => {});
+  replace(t, io, "setUpAgent", () => "mcp.json");
   replace(t, io, "env", () => null);
   replace(t, io, "runAgent", async () => "```json\n" + JSON.stringify(agentResult) + "\n```");
   return recorded;

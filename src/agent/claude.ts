@@ -3,21 +3,22 @@ import { closeSync, openSync } from "node:fs";
 import { join } from "node:path";
 
 import { killProcessGroup } from "../shared/process.ts";
-import { EXCLUDED_TOOLS, EXTENSIONS, MODEL, SKILLS } from "./settings.ts";
+import { ALLOWED_TOOLS, BUILTIN_TOOLS, EXCLUDED_TOOLS, MODEL } from "./settings.ts";
 import { finalMessage, writeTimestamped } from "./transcript.ts";
 
 export class AgentTimeout extends Error {}
 
-export type RunOptions = { cwd: string; logDir: string; timeoutMinutes: number; model?: string };
+export type RunOptions = { cwd: string; logDir: string; mcpConfig: string; timeoutMinutes: number; model?: string };
 
 const runningGroups = new Set<number>();
 
-export async function run(prompt: string, { cwd, logDir, timeoutMinutes, model = MODEL }: RunOptions): Promise<string> {
+export async function run(prompt: string, { cwd, logDir, mcpConfig, timeoutMinutes, model = MODEL }: RunOptions): Promise<string> {
   const transcriptPath = join(logDir, "transcript.jsonl");
   const transcript = openSync(transcriptPath, "w");
   const stderr = openSync(join(logDir, "stderr.log"), "w");
+  const input = openSync(prompt, "r");
 
-  const agent = spawn("pi", piArguments(prompt, model), { cwd, stdio: ["ignore", "pipe", stderr], detached: true });
+  const agent = spawn("claude", claudeArguments(mcpConfig, model), { cwd, stdio: [input, "pipe", stderr], detached: true });
   const launched = performance.now();
   const exited = new Promise<void>((resolve, reject) => {
     agent.once("error", reject);
@@ -40,6 +41,7 @@ export async function run(prompt: string, { cwd, logDir, timeoutMinutes, model =
   } finally {
     clearTimeout(timer);
     runningGroups.delete(group!);
+    closeSync(input);
     closeSync(transcript);
     closeSync(stderr);
   }
@@ -54,16 +56,22 @@ export function stopAgents(): void {
   runningGroups.forEach(killProcessGroup);
 }
 
-function piArguments(prompt: string, model: string): string[] {
+function claudeArguments(mcpConfig: string, model: string): string[] {
+  const [name, effort] = model.split(":");
+
   return [
-    "--mode", "json",
-    "--no-session",
-    "--no-context-files",
-    "--no-extensions", ...EXTENSIONS.flatMap((extension) => ["-e", extension]),
-    "--no-skills", ...SKILLS.flatMap((skill) => ["--skill", skill]),
-    "--approve",
-    "--exclude-tools", EXCLUDED_TOOLS,
-    "--model", model,
-    `@${prompt}`,
+    "--print",
+    "--output-format", "stream-json",
+    "--verbose",
+    "--include-partial-messages",
+    "--no-session-persistence",
+    "--setting-sources", "project",
+    "--strict-mcp-config", "--mcp-config", mcpConfig,
+    "--tools", BUILTIN_TOOLS.join(","),
+    "--allowedTools", ALLOWED_TOOLS.join(","),
+    "--disallowedTools", EXCLUDED_TOOLS,
+    "--permission-mode", "dontAsk",
+    "--model", name,
+    ...(effort ? ["--effort", effort] : []),
   ];
 }

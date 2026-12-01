@@ -1,14 +1,14 @@
 # jobs
 
-Applies to jobs for you. For each posting URL, it opens the posting in a background Chrome that holds your job-site logins, and a headless [Pi](https://github.com/earendil-works/pi) agent fills in and submits the application from your profile and resume. The result goes into a Google Sheet. Several applications run at once, each on a worker of its own.
+Applies to jobs for you. For each posting URL, it opens the posting in a background Chrome that holds your job-site logins, and a headless [Claude Code](https://docs.claude.com/en/docs/claude-code) agent fills in and submits the application from your profile and resume. The result goes into a Google Sheet. Several applications run at once, each on a worker of its own.
 
 This checkout is set up for its author, Adam. To use it yourself, follow [Setup](#setup), then [Make it yours](#make-it-yours).
 
 ## Requirements
 
 - macOS and Google Chrome.
-- Node.js 22.18 or later. It runs the harness without any packages, and runs Pi and the MCP servers.
-- Pi: `npm install -g @earendil-works/pi-coding-agent`.
+- Node.js 22.18 or later. It runs the harness without any packages, and runs the MCP servers.
+- Claude Code, signed in to your Claude account. Agents run on your Claude subscription.
 - `pdftotext`, for reading resumes: `brew install poppler`.
 - A Google account for Gmail and the tracker Sheet.
 - Optional: a [CapSolver](https://www.capsolver.com/) key for CAPTCHAs.
@@ -30,25 +30,7 @@ This checkout is set up for its author, Adam. To use it yourself, follow [Setup]
    - The tracker: `./jobs sheets-auth`
    - The mail cleanup, which can move mail to Trash: `./jobs mail-auth`
 5. **Chrome.** `./jobs browse https://accounts.google.com` opens the profile at `paths.chromeProfile` (`src/shared/config.ts`) and prints its pid. Sign in to Google, LinkedIn, and any application sites, then `kill` that pid. Each worker copies this profile on first use.
-6. **Pi.** Create `.pi/mcp.json` with absolute paths, since agents run from their worker's directory:
-
-   ```json
-   {
-     "mcpServers": {
-       "gmail": {
-         "command": "npx",
-         "args": ["--yes", "--ignore-scripts", "@artymclabin/gmail-mcp@1.2.3"],
-         "env": {
-           "GMAIL_OAUTH_PATH": "/path/to/jobs/.mcp/gmail-oauth.json",
-           "GMAIL_CREDENTIALS_PATH": "/path/to/jobs/.mcp/gmail-token.json"
-         },
-         "exposure": "codemode"
-       }
-     }
-   }
-   ```
-
-   Run `pi` here and trust the project. The agents' model (`MODEL` in `src/agent/settings.ts`) runs through the claude-bridge extension in [pi-extensions](https://github.com/0xABAN/pi-extensions), which bills your Claude subscription: `pi install https://github.com/0xABAN/pi-extensions`, then sign in to Claude Code with `claude`.
+6. **Claude Code.** Run `claude` once and sign in. Each run writes its agent's Gmail and Playwright servers to the worker's `mcp.json`, and links the skills in `SKILLS` (`src/agent/settings.ts`) into the worker's `.claude/skills/`.
 7. **Optional.** Put `CAPSOLVER_API_KEY=<key>` in `.env`, and run `./jobs mail-schedule` to clean mail every 15 minutes.
 
 Then try `./jobs apply --dry-run <posting url>` followed by `./jobs timeline`.
@@ -67,7 +49,7 @@ Then try `./jobs apply --dry-run <posting url>` followed by `./jobs timeline`.
 
 ## How it works
 
-Each URL claims one of the shared workers in `~/.jobs/workers/<n>/`, unless the tracker already settles it or another worker has it. The worker's Chrome opens the posting in a background window, and Pi runs `src/apply/prompt.md` with two MCP servers: read-only Gmail for codes and links, and `@playwright/mcp` on Chrome's DevTools port. Agents solve CAPTCHAs with CapSolver, as ApplyPilot's agents do. Lever is banned because its hCaptcha can't be solved. Live results go to `Apps` or `Failed`, and accounts agents used go to `Logins`.
+Each URL claims one of the shared workers in `~/.jobs/workers/<n>/`, unless the tracker already settles it or another worker has it. The worker's Chrome opens the posting in a background window, and Claude Code runs `src/apply/prompt.md` with two MCP servers: read-only Gmail for codes and links, and `@playwright/mcp` on Chrome's DevTools port. Agents solve CAPTCHAs with CapSolver, as ApplyPilot's agents do. Lever is banned because its hCaptcha can't be solved. Live results go to `Apps` or `Failed`, and accounts agents used go to `Logins`.
 
 ## Make it yours
 
@@ -76,7 +58,7 @@ Each URL claims one of the shared workers in `~/.jobs/workers/<n>/`, unless the 
 | `profile.json`, `resumes/` | Your answers and resumes. |
 | `src/apply/prompt.md` | The agent's rules, which name Adam and his degrees. Keep the Result section and the `${name}` placeholders, and write `$$` for a dollar sign. |
 | `src/shared/config.ts` | `paths.chromeProfile`, `BANNED_SITES`, and `SESSION_WORKERS`, the workers kept for sites Adam signed in to by hand. Empty the last one. |
-| `src/agent/settings.ts` | The agents' model, extensions, skills, and blocked tools. |
+| `src/agent/settings.ts` | The agents' model and effort, skills, and allowed and blocked tools. |
 | `AGENTS.md` | How an agent working in this checkout uses the harness. |
 
 ## Development

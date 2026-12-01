@@ -1,14 +1,13 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const MODEL = "claude-bridge/claude-haiku-5-5:low";
-
-// pi-claude-bridge runs Claude through Claude Code, so agents use Adam's Claude subscription instead of API billing.
-const CLAUDE_BRIDGE = join(homedir(), ".pi/agent/git/github.com/0xABAN/pi-extensions/claude-bridge/index.ts");
-
-export const EXTENSIONS = ["builtin:mcp", "builtin:codemode", CLAUDE_BRIDGE];
+export const MODEL = "claude-haiku-5-5:low";
 
 export const SKILLS = [join(homedir(), ".pi/agent/skills/write")];
+
+export const BUILTIN_TOOLS = ["Bash", "Read", "Skill"];
+
+export const ALLOWED_TOOLS = [...BUILTIN_TOOLS, "mcp__playwright", "mcp__gmail"];
 
 const BLOCKED_BROWSER_TOOLS = ["run_code_unsafe", "close", "resize", "emulate_media", "network_requests", "network_request",
   "console_messages"];
